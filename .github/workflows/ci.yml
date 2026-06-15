@@ -1,0 +1,103 @@
+name: CI/CD - Tests and Coverage
+
+on:
+  push:
+    branches: [ main, master, develop ]
+  pull_request:
+    branches: [ main, master, develop ]
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: Run Tests
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        python-version: ['3.10', '3.11', '3.12']
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+
+    - name: Install dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install pytest pytest-cov pytest-html
+
+    - name: Run unit tests
+      run: |
+        python -m pytest test_rent_service.py -v --tb=short
+
+    - name: Run integration tests
+      run: |
+        python -m pytest test_integration.py -v --tb=short
+
+    - name: Run all tests with coverage
+      run: |
+        python -m pytest test_rent_service.py test_integration.py \
+          --cov=. \
+          --cov-report=html \
+          --cov-report=term \
+          --cov-report=xml \
+          --html=test-report.html \
+          --self-contained-html
+
+    - name: Upload coverage to Codecov
+      uses: codecov/codecov-action@v4
+      with:
+        files: ./coverage.xml
+        flags: unittests
+        name: codecov-umbrella
+        fail_ci_if_error: false
+
+    - name: Upload test results
+      uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: test-results-${{ matrix.python-version }}
+        path: |
+          test-report.html
+          htmlcov/
+          coverage.xml
+
+    - name: Display coverage summary
+      run: |
+        echo "## Test Coverage Summary" >> $GITHUB_STEP_SUMMARY
+        python -m pytest test_rent_service.py test_integration.py --cov=. --cov-report=term | tail -n 20 >> $GITHUB_STEP_SUMMARY
+
+  lint:
+    name: Code Quality Checks
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: '3.10'
+
+    - name: Install linting tools
+      run: |
+        python -m pip install --upgrade pip
+        pip install flake8 black mypy
+
+    - name: Check code formatting with black
+      run: |
+        black --check --diff *.py || true
+
+    - name: Lint with flake8
+      run: |
+        flake8 *.py --count --select=E9,F63,F7,F82 --show-source --statistics || true
+        flake8 *.py --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics || true
+
+    - name: Type check with mypy
+      run: |
+        mypy *.py --ignore-missing-imports || true
